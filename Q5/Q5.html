@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<head>
+  <title>Wildlife Trafficking Incidents Choropleth</title>
+
+  <!-- import required libraries here -->
+  <script type="text/javascript" src="../lib/d3.v5.min.js"></script>
+  <script type="text/javascript" src="../lib/d3-tip.min.js"></script>
+
+  <style>
+    body { font-family: sans-serif; margin: 16px; }
+    #yearDropdown { margin: 8px 0 12px 0; }
+
+    .country { stroke: #fff; stroke-width: 0.6px; }
+
+    /* tooltip (d3-tip). pointer-events:none prevents flicker */
+    .d3-tip {
+      line-height: 1.2;
+      padding: 8px 10px;
+      background: rgba(0, 0, 0, 0.85);
+      color: #fff;
+      border-radius: 4px;
+      pointer-events: none;
+      font-size: 12px;
+      max-width: 280px;
+    }
+
+    .legend-title { font-size: 12px; font-weight: 700; }
+    .legend-label { font-size: 11px; }
+  </style>
+</head>
+
+<body>
+  <h2>Wildlife Trafficking Incidents per Country</h2>
+
+  <label for="yearDropdown">Year: </label>
+  <select id="yearDropdown"></select>
+
+  <svg id="choropleth"></svg>
+
+  <script>
+
+    const margin = { top: 10, right: 10, bottom: 40, left: 10 };
+    const width = 960;
+    const height = 520;
+
+    const svg = d3.select("#choropleth")
+      .attr("width", width + margin.left + margin.right)
+      .attr("height", height + margin.top + margin.bottom);
+
+    const gCountries = svg.append("g")
+      .attr("id", "countries")
+      .attr("transform", `translate(${margin.left},${margin.top})`);
+
+    const gLegend = svg.append("g")
+      .attr("id", "legend")
+      .attr("transform", `translate(${margin.left + width - 170},${margin.top + 40})`);
+
+    const username = "ppamnani3";
+    svg.append("text")
+      .attr("id", "credit")
+      .attr("x", margin.left + 6)
+      .attr("y", margin.top + height + 28)
+      .style("font-size", "12px")
+      .style("font-weight", "600")
+      .text(username);
+
+
+    const NO_DATA_COLOR = "#bdbdbd";
+    const COLOR_RANGE_4 = ["#deebf7", "#9ecae1", "#3182bd", "#08519c"]; // 4 blues
+
+
+    var projection = d3.geoNaturalEarth1()
+      .scale(170)
+      .translate([width / 2, height / 2]);
+
+    var path = d3.geoPath().projection(projection);
+
+
+    function getFeatures(world) {
+      if (!world) return [];
+      if (world.type === "FeatureCollection" && Array.isArray(world.features)) return world.features;
+
+      if (world.type === "GeometryCollection" && Array.isArray(world.geometries)) {
+        return world.geometries.map(g => ({
+          type: "Feature",
+          geometry: g,
+          properties: g.properties || {}
+        }));
+      }
+      return [];
+    }
+
+    function normalizeName(s) {
+      if (s == null) return null;
+      return String(s).trim().toLowerCase().replace(/\s+/g, " ");
+    }
+
+    function getCountryName(feature) {
+      if (!feature || !feature.properties) return null;
+      const p = feature.properties;
+      return p.name || p.ADMIN || p.admin || p.NAME || p.Name || p.formal_en || p.FORMAL_EN || null;
+    }
+
+    function toNumber(v) {
+      if (v == null) return null;
+      const s = String(v).trim();
+      if (s === "") return null;
+      const n = +s.replace(/,/g, "");
+      return Number.isNaN(n) ? null : n;
+    }
+
+
+    const tip = d3.tip()
+      .attr("class", "d3-tip")
+      .attr("id", "tooltip")
+      .offset([-10, 12]) // away from cursor to reduce flicker
+      .html(function(d) {
+        const countryName = getCountryName(d) || "N/A";
+        const year = (d && d.properties && d.properties._selectedYear != null) ? d.properties._selectedYear : "N/A";
+        const rec = d && d.properties ? d.properties._rec : null;
+
+        const incidents = (rec && rec.incidents != null) ? rec.incidents : null;
+        const fine = (rec && rec.avgFine != null) ? rec.avgFine : null;
+        const impr = (rec && rec.avgImpr != null) ? rec.avgImpr : null;
+
+        const fmt2 = (x) => (x == null || Number.isNaN(x)) ? "N/A" : (+x).toFixed(2);
+
+        return [
+          `<div><strong>${countryName}</strong></div>`,
+          `<div>Year: ${year}</div>`,
+          `<div>Number of Incidents: ${incidents == null ? "N/A" : incidents}</div>`,
+          `<div>Average Fine (USD): ${fmt2(fine)}</div>`,
+          `<div>Average Imprisonment (years): ${fmt2(impr)}</div>`
+        ].join("");
+      });
+
+    svg.call(tip);
+
+
+    const pathToWorld = "data/world_countries.json";
+    const pathToCsv = "data/wildlife_trafficking.csv";
+
+    Promise.all([
+      d3.json(pathToWorld),
+      d3.csv(pathToCsv, function(d) {
+        // USE YOUR EXACT HEADER NAMES
+        return {
+          year: toNumber(d["Year"]),
+          country: (d["Country of Incident"] == null) ? null : String(d["Country of Incident"]).trim(),
+          incidents: toNumber(d["Number_of_Incidents"]),
+          avgFine: toNumber(d["Average_Fine"]),
+          avgImpr: toNumber(d["Average_Imprisonment"])
+        };
+      })
+    ]).then(function(values) {
+      ready(null, values[0], values[1]);
+    }).catch(function(error) {
+      console.log(error);
+    });
+
+
+    function ready(error, world, traffickingData) {
+      if (error) { console.log(error); return; }
+
+      // keep only rows that have year + country
+      traffickingData = traffickingData.filter(d => d.year != null && d.country != null);
+
+      const years = Array.from(new Set(traffickingData.map(d => d.year)))
+        .filter(y => y != null && !Number.isNaN(y))
+        .sort((a,b) => a - b);
+
+      const dropdown = d3.select("#yearDropdown");
+
+      dropdown.selectAll("option")
+        .data(years)
+        .enter()
+        .append("option")
+        .attr("value", d => d)
+        .text(d => d);
+
+      const defaultYear = years[0];
+      dropdown.property("value", defaultYear);
+
+      dropdown.on("change", function() {
+        createMapAndLegend(world, traffickingData, +this.value);
+      });
+
+      createMapAndLegend(world, traffickingData, defaultYear);
+    }
+
+
+    function createMapAndLegend(world, traffickingData, selectedYear) {
+      const yearData = traffickingData.filter(d => d.year === selectedYear);
+
+      const byCountry = new Map();
+      yearData.forEach(d => {
+        const key = normalizeName(d.country);
+        if (key) byCountry.set(key, d);
+      });
+
+      const incidentVals = yearData
+        .map(d => d.incidents)
+        .filter(v => v != null && !Number.isNaN(v));
+
+      const domainForQuantile = (incidentVals.length > 0) ? incidentVals : [0];
+
+      const colorScale = d3.scaleQuantile()
+        .domain(domainForQuantile)
+        .range(COLOR_RANGE_4);
+
+      const features = getFeatures(world);
+
+      const sel = gCountries.selectAll("path")
+        .data(features, d => normalizeName(getCountryName(d)) || JSON.stringify(d.geometry));
+
+      sel.exit().remove();
+
+      const enter = sel.enter()
+        .append("path")
+        .attr("class", "country")
+        .attr("d", path)
+        .on("mouseover", function(d){ tip.show(d, this); })
+        .on("mousemove", function(d){ tip.show(d, this); })
+        .on("mouseout", function(d){ tip.hide(d, this); });
+
+      enter.merge(sel)
+        .attr("d", path)
+        .each(function(d) {
+          const geoName = getCountryName(d);
+          const key = normalizeName(geoName);
+          const rec = key ? byCountry.get(key) : null;
+
+          if (!d.properties) d.properties = {};
+          d.properties._selectedYear = selectedYear;
+          d.properties._rec = rec || null;
+        })
+        .attr("fill", function(d) {
+          const rec = d.properties ? d.properties._rec : null;
+          if (!rec || rec.incidents == null || Number.isNaN(rec.incidents)) return NO_DATA_COLOR;
+          return colorScale(rec.incidents);
+        });
+
+      gLegend.selectAll("*").remove();
+
+      gLegend.append("text")
+        .attr("class", "legend-title")
+        .attr("x", 0)
+        .attr("y", -12)
+        .text("Incidents (quartiles)");
+
+      const qs = colorScale.quantiles(); // 3 cutpoints
+      const minV = d3.min(domainForQuantile);
+      const maxV = d3.max(domainForQuantile);
+      const bounds = [minV].concat(qs).concat([maxV]);
+
+      const fmt2 = d3.format(".2f");
+      const boxH = 18, boxW = 18;
+
+      const legendItems = COLOR_RANGE_4.map((c, i) => {
+        const lo = bounds[i];
+        const hi = bounds[i + 1];
+        const label = (i < 3) ? `[${fmt2(lo)}, ${fmt2(hi)})` : `[${fmt2(lo)}, ${fmt2(hi)}]`;
+        return { color: c, label: label };
+      });
+
+      const li = gLegend.selectAll("g.item")
+        .data(legendItems)
+        .enter()
+        .append("g")
+        .attr("class", "item")
+        .attr("transform", (d, i) => `translate(0,${i * (boxH + 6)})`);
+
+      li.append("rect")
+        .attr("x", 0)
+        .attr("y", 0)
+        .attr("width", boxW)
+        .attr("height", boxH)
+        .attr("fill", d => d.color)
+        .attr("stroke", "#333")
+        .attr("stroke-width", 0.5);
+
+      li.append("text")
+        .attr("class", "legend-label")
+        .attr("x", boxW + 8)
+        .attr("y", boxH - 4)
+        .text(d => d.label);
+    }
+  </script>
+</body>
+</html>

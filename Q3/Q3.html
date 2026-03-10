@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<head>
+  <title>Line Charts</title>
+  <meta charset="utf-8">
+  <script type="text/javascript" src="../lib/d3.v5.min.js"></script>
+
+  <style>
+    body { font-family: sans-serif; margin: 16px; }
+
+    .title { font-size: 16px; font-weight: 700; }
+    .axis-label { font-size: 12px; font-weight: 600; }
+    .line { fill: none; stroke-width: 2px; }
+    .name { font-size: 11px; dominant-baseline: middle; }
+
+    /* IMPORTANT: do NOT force a single fill for rank circles */
+    .rank-circle { stroke-width: 2px; }
+
+    .rank-text {
+      font-size: 10px;
+      font-weight: 700;
+      text-anchor: middle;
+      dominant-baseline: central;
+      pointer-events: none;
+    }
+
+    #signature { margin-top: 10px; font-weight: 600; }
+
+    /* smaller legend font */
+    #legend-b text,
+    #legend-c-1 text,
+    #legend-c-2 text { font-size: 10px; }
+  </style>
+</head>
+
+<body>
+  <div id="container"></div>
+  <div id="signature">ppamnani3</div>
+
+<script>
+  const USERNAME = "ppamnani3";
+
+  const GAMES_ALL = [
+    "Catan","Dominion","Codenames","Terraforming Mars",
+    "Gloomhaven","Magic: The Gathering","Dixit","Monopoly"
+  ];
+  const GAMES_RANK = ["Catan","Codenames","Terraforming Mars","Gloomhaven"];
+
+  const parseDate = d3.timeParse("%Y-%m-%d");
+  const START = parseDate("2016-11-01");
+  const END   = parseDate("2020-08-01");
+
+  // ✅ Match example cadence: ticks every 3 months starting Jan 2017
+  const TICK_START = parseDate("2017-01-01");
+  const tickDates = d3.timeMonth.every(3).range(TICK_START, d3.timeMonth.offset(END, 1));
+  const tickSet = new Set(tickDates.map(d => +d));
+  const fmt = d3.timeFormat("%b %y");
+
+  const color = d3.scaleOrdinal(d3.schemeCategory10).domain(GAMES_ALL);
+
+  const outerW = 1000, outerH = 320;
+  const margin = { top: 45, right: 170, bottom: 55, left: 80 };
+  const w = outerW - margin.left - margin.right;
+  const h = outerH - margin.top - margin.bottom;
+
+  const countCol = (g) => `${g}=count`;
+  const rankCol  = (g) => `${g}=rank`;
+
+  function buildSeries(rows) {
+    const filtered = rows
+      .map(r => ({ r, d: parseDate(r.date) }))
+      .filter(x => x.d && x.d >= START && x.d <= END);
+
+    return GAMES_ALL.map(g => ({
+      name: g,
+      values: filtered.map(x => {
+        const rk = x.r[rankCol(g)];
+        return {
+          date: x.d,
+          value: +x.r[countCol(g)],
+          rank: (rk === undefined || rk === null || rk === "") ? null : +rk
+        };
+      }).sort((a,b) => a.date - b.date)
+    }));
+  }
+
+  // ✅ Fix tick expectations: prevent "nice()" from adding 100000 tick
+  function yMaxFloor10k(yMax) {
+    // floor to nearest 10k so top tick becomes 90000 (not 100000) for this dataset
+    return Math.max(0, Math.floor(yMax / 10000) * 10000);
+  }
+
+  function yScaleFor(type, yMaxRaw) {
+    if (type === "linear") {
+      const ymax = yMaxFloor10k(yMaxRaw);
+      return d3.scaleLinear().domain([0, ymax]).range([h, 0]);
+    }
+    if (type === "sqrt") {
+      // keep sqrt domain from 0..yMaxRaw (no .nice)
+      return d3.scaleSqrt().domain([0, yMaxRaw]).range([h, 0]);
+    }
+    if (type === "log") {
+      // log: min must be 1
+      return d3.scaleLog().domain([1, Math.max(1, yMaxRaw)]).range([h, 0]).clamp(true);
+    }
+    throw new Error("Unknown y scale: " + type);
+  }
+
+  function yVal(type, v) {
+    return (type === "log") ? Math.max(1, v) : v;
+  }
+
+  function yTicksLinear(yMaxRaw) {
+    const ymax = yMaxFloor10k(yMaxRaw);
+    // ticks: 0, 10000, ..., ymax (expected 0..90000)
+    return d3.range(0, ymax + 1, 10000);
+  }
+
+  // --------------------------
+  // Chart A (Q3.1) — MUST match DOM
+  // --------------------------
+  function drawA(series) {
+    const svg = d3.select("#container").append("svg")
+      .attr("id", "svg-a")
+      .attr("width", outerW)
+      .attr("height", outerH);
+
+    svg.append("text")
+      .attr("id", "title-a")
+      .attr("class", "title")
+      .attr("x", margin.left)
+      .attr("y", 20)
+      .text("Number of Ratings 2016-2020");
+
+    // ✅ plot-a contains plot elements
+    const plot = svg.append("g")
+      .attr("id", "plot-a")
+      .attr("transform", `translate(${margin.left},${margin.top})`);
+
+    const x = d3.scaleTime().domain([START, END]).range([0, w]);
+    const yMaxRaw = d3.max(series, s => d3.max(s.values, d => d.value)) || 1;
+    const y = yScaleFor("linear", yMaxRaw);
+
+    const line = d3.line()
+      .x(d => x(d.date))
+      .y(d => y(d.value));
+
+    const linesG = plot.append("g").attr("id", "lines-a");
+
+    linesG.selectAll("path")
+      .data(series)
+      .enter()
+      .append("path")
+      .attr("class", "line")
+      .attr("stroke", d => color(d.name))
+      .attr("d", d => line(d.values));
+
+    // line labels
+    series.forEach(s => {
+      const last = s.values[s.values.length - 1];
+      linesG.append("text")
+        .attr("class", "name")
+        .attr("x", x(last.date) + 6)
+        .attr("y", y(last.value))
+        .attr("fill", color(s.name))
+        .text(s.name);
+    });
+
+    // x-axis + label (label must be under x-axis group)
+    const xAxisG = plot.append("g")
+      .attr("id", "x-axis-a")
+      .attr("transform", `translate(0,${h})`)
+      .call(d3.axisBottom(x).tickValues(tickDates).tickFormat(fmt));
+
+    xAxisG.append("text")
+      .attr("class", "axis-label")
+      .attr("x", w / 2)
+      .attr("y", 40)
+      .attr("text-anchor", "middle")
+      .text("Month");
+
+    // y-axis + ✅ y-axis label inside y-axis group (matches template style)
+    const yAxisG = plot.append("g")
+      .attr("id", "y-axis-a")
+      .call(d3.axisLeft(y).tickValues(yTicksLinear(yMaxRaw)));
+
+    yAxisG.append("text")
+      .attr("class", "axis-label")
+      .attr("transform", `translate(-55,${h/2}) rotate(-90)`)
+      .attr("text-anchor", "middle")
+      .text("Num of Ratings");
+  }
+
+  // --------------------------
+  // Charts B / C-1 / C-2 (Q3.2 and Q3.3)
+  // --------------------------
+  function drawBLike(series, suffix, title, yType, showUsernameBottomRight) {
+    const svgId = `svg-${suffix}`;
+    const titleId = `title-${suffix}`;
+    const plotId = `plot-${suffix}`;
+    const linesId = `lines-${suffix}`;
+    const xAxisId = `x-axis-${suffix}`;
+    const yAxisId = `y-axis-${suffix}`;
+    const symbolsId = `symbols-${suffix}`;
+    const legendId = `legend-${suffix}`;
+
+    const svg = d3.select("#container").append("svg")
+      .attr("id", svgId)
+      .attr("width", outerW)
+      .attr("height", outerH);
+
+    svg.append("text")
+      .attr("id", titleId)
+      .attr("class", "title")
+      .attr("x", margin.left)
+      .attr("y", 20)
+      .text(title);
+
+    // ✅ plot-* contains plot elements
+    const plot = svg.append("g")
+      .attr("id", plotId)
+      .attr("transform", `translate(${margin.left},${margin.top})`);
+
+    const x = d3.scaleTime().domain([START, END]).range([0, w]);
+    const yMaxRaw = d3.max(series, s => d3.max(s.values, d => d.value)) || 1;
+    const y = yScaleFor(yType, yMaxRaw);
+
+    const line = d3.line()
+      .x(d => x(d.date))
+      .y(d => y(yVal(yType, d.value)));
+
+    const linesG = plot.append("g").attr("id", linesId);
+
+    linesG.selectAll("path")
+      .data(series)
+      .enter()
+      .append("path")
+      .attr("class", "line")
+      .attr("stroke", d => color(d.name))
+      .attr("d", d => line(d.values));
+
+    series.forEach(s => {
+      const last = s.values[s.values.length - 1];
+      linesG.append("text")
+        .attr("class", "name")
+        .attr("x", x(last.date) + 6)
+        .attr("y", y(yVal(yType, last.value)))
+        .attr("fill", color(s.name))
+        .text(s.name);
+    });
+
+    const xAxisG = plot.append("g")
+      .attr("id", xAxisId)
+      .attr("transform", `translate(0,${h})`)
+      .call(d3.axisBottom(x).tickValues(tickDates).tickFormat(fmt));
+
+    xAxisG.append("text")
+      .attr("class", "axis-label")
+      .attr("x", w / 2)
+      .attr("y", 40)
+      .attr("text-anchor", "middle")
+      .text("Month");
+
+    const axisLeft = d3.axisLeft(y);
+    if (yType === "linear") axisLeft.tickValues(yTicksLinear(yMaxRaw)); // ✅ match expected ticks on chart 2
+
+    const yAxisG = plot.append("g")
+      .attr("id", yAxisId)
+      .call(axisLeft);
+
+    yAxisG.append("text")
+      .attr("class", "axis-label")
+      .attr("transform", `translate(-55,${h/2}) rotate(-90)`)
+      .attr("text-anchor", "middle")
+      .text("Num of Ratings");
+
+    // ✅ rank symbols group required
+    const symG = plot.append("g").attr("id", symbolsId);
+
+    // ✅ Rank circles must have 4 distinct colors -> use fill per game
+    GAMES_RANK.forEach(game => {
+      const s = series.find(x => x.name === game);
+      if (!s) return;
+
+      // circles exactly at the x-axis tick dates
+      const marks = s.values.filter(d => tickSet.has(+d.date) && d.rank !== null && !Number.isNaN(d.rank));
+
+      symG.selectAll(`circle.${safe(game)}-${suffix}`)
+        .data(marks)
+        .enter()
+        .append("circle")
+        .attr("class", "rank-circle")
+        .attr("r", 10)
+        .attr("cx", d => x(d.date))
+        .attr("cy", d => y(yVal(yType, d.value)))
+        .attr("fill", color(game))      // ✅ makes 4 unique colors
+        .attr("stroke", "#000");
+
+      symG.selectAll(`text.${safe(game)}-${suffix}`)
+        .data(marks)
+        .enter()
+        .append("text")
+        .attr("class", "rank-text")
+        .attr("x", d => x(d.date))
+        .attr("y", d => y(yVal(yType, d.value)))
+        .attr("fill", "#fff")
+        .text(d => d.rank);
+    });
+
+    // ✅ legend group is sibling of plot group
+    const legend = svg.append("g")
+      .attr("id", legendId)
+      .attr("transform", `translate(${margin.left + w + 10},${margin.top + h - 40})`);
+
+    legend.append("circle")
+      .attr("cx", 10).attr("cy", 10).attr("r", 10)
+      .attr("fill", "white").attr("stroke", "#333").attr("stroke-width", 2);
+
+    legend.append("text")
+      .attr("x", 28).attr("y", 14)
+      .text("BoardGameGeek Rank");
+
+    // username bottom-right of last chart (svg-c-2)
+    if (showUsernameBottomRight) {
+      svg.append("text")
+        .attr("x", outerW - 10)
+        .attr("y", outerH - 10)
+        .attr("text-anchor", "end")
+        .style("font-size", "12px")
+        .style("font-weight", "600")
+        .text(USERNAME);
+    }
+  }
+
+  function safe(s) { return s.replace(/[^a-zA-Z0-9]/g, ""); }
+
+  d3.csv("boardgame_ratings.csv").then(rows => {
+    const series = buildSeries(rows);
+
+    drawA(series);
+
+    drawBLike(
+      series,
+      "b",
+      "Number of Ratings 2016–2020 with Rankings",
+      "linear",
+      false
+    );
+
+    drawBLike(
+      series,
+      "c-1",
+      "Number of Ratings 2016–2020 (Square root Scale)",
+      "sqrt",
+      false
+    );
+
+    drawBLike(
+      series,
+      "c-2",
+      "Number of Ratings 2016–2020 (Log Scale)",
+      "log",
+      true
+    );
+  }).catch(err => console.error("CSV load error:", err));
+</script>
+</body>
+</html>

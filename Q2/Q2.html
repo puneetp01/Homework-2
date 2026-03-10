@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<head>
+<style>
+
+path.link {
+  fill: none;
+  stroke: #666;
+  stroke-width: 1.5px;
+}
+
+circle {
+  stroke: black;
+  stroke-width: 1.5px;
+}
+
+text {
+  fill: #000;
+  font: 10px sans-serif;
+  pointer-events: none;
+}
+
+path.link.similar {
+  stroke: #808080;      /* gray */
+  stroke-width: 4px;    /* thick */
+  stroke-dasharray: none; /* solid */
+}
+
+path.link.notsimilar {
+  stroke: #2ca02c;        /* green */
+  stroke-width: 1.5px;    /* thin */
+  stroke-dasharray: 6,6;  /* dashed */
+}
+
+text.nlabel {
+  font-weight: 700;
+  pointer-events: none;
+}
+
+circle.pinned {
+  stroke: #000;
+  stroke-width: 2.5px;
+}
+
+</style>
+
+<meta charset="utf-8">
+<title></title>
+
+</head>
+
+<body>
+<script type="text/javascript" src="../lib/d3.v5.min.js"></script>
+<script>
+
+d3.dsv(",", "board_games.csv", function(d) {
+  return {
+    source: d.source,
+    target: d.target,
+    value: +d.value
+  }
+}).then(function(data) {
+
+  var links = data;
+
+  var nodes = {};
+
+  // compute the distinct nodes from the links.
+  links.forEach(function(link) {
+      link.source = nodes[link.source] || (nodes[link.source] = {name: link.source});
+      link.target = nodes[link.target] || (nodes[link.target] = {name: link.target});
+  });
+
+
+  Object.values(nodes).forEach(function(n){ n.degree = 0; });
+
+  links.forEach(function(l){
+    l.source.degree += 1;
+    l.target.degree += 1;
+  });
+
+  var maxDeg = d3.max(d3.values(nodes), function(d){ return d.degree; }) || 1;
+
+  var rScale = d3.scaleSqrt()
+      .domain([0, maxDeg])
+      .range([6, 22]);
+
+  var colorScale = d3.scaleSequential(d3.interpolateBlues)
+      .domain([0, maxDeg]);
+
+  var pinnedFill = "#f1c40f";
+
+  var width = 1200,
+      height = 700;
+
+  //DO NOT MODIFY THE BELOW BLOCK OF CODE//
+  var force = d3.forceSimulation()
+      .nodes(d3.values(nodes))
+      .force("link", d3.forceLink(links).distance(100))
+      .force('center', d3.forceCenter(width / 2, height / 2))
+      .force("x", d3.forceX())
+      .force("y", d3.forceY())
+      .force("charge", d3.forceManyBody().strength(-250))
+      .alphaTarget(1)
+      .on("tick", tick);
+  //DO NOT MODIFY THE ABOVE BLOCK OF CODE//
+
+  var svg = d3.select("body").append("svg")
+      .attr("width", width)
+      .attr("height", height);
+
+  svg.append("text")
+      .attr("id", "credit")
+      .attr("x", width - 10)
+      .attr("y", 20)
+      .attr("text-anchor", "end")
+      .style("font-size", "14px")
+      .style("font-weight", "600")
+      .text("ppamnani3"); // <-- CHANGE THIS to your GT username
+
+  // add the links
+  var path = svg.append("g")
+      .selectAll("path")
+      .data(links)
+      .enter()
+      .append("path")
+      .attr("class", function(d) { return "link " + (d.value === 0 ? "similar" : "notsimilar"); });
+
+  // define the nodes
+    var node = svg.selectAll(".node")
+    .data(force.nodes())
+    .enter().append("g")
+    .attr("class", "node")
+    .call(d3.drag()
+        .on("start", dragstarted)
+        .on("drag", dragged)
+        .on("end", dragended))
+    .on("dblclick", dblclicked);
+
+  // add the nodes and be sure to not have duplicate of this section
+    node.append("circle")
+    .attr("id", function(d){
+       return (d.name.replace(/\s+/g,'').toLowerCase());
+    })
+    .attr("r", function(d){ return rScale(d.degree); })
+    .attr("fill", function(d){ return colorScale(d.degree); });
+
+  node.append("text")
+      .attr("class", "nlabel")
+      .attr("dx", function(d){ return rScale(d.degree) + 2; })
+      .attr("dy", function(d){ return -rScale(d.degree) + 2; })
+      .style("font-size", function(d){
+        return Math.max(9, 13 - 0.15 * d.degree) + "px";
+      })
+      .text(function(d){ return d.name; });
+
+  // add the curvy lines
+  function tick() {
+      path.attr("d", function(d) {
+          var dx = d.target.x - d.source.x,
+              dy = d.target.y - d.source.y,
+              dr = Math.sqrt(dx * dx + dy * dy);
+          return "M" +
+              d.source.x + "," +
+              d.source.y + "A" +
+              dr + "," + dr + " 0 0,1 " +
+              d.target.x + "," +
+              d.target.y;
+      });
+
+      node.attr("transform", function(d) {
+          return "translate(" + d.x + "," + d.y + ")"; 
+      });
+  };
+
+  function dragstarted(d) {
+      if (!d3.event.active) force.alphaTarget(0.3).restart();
+      d.fixed = true;
+      d.fx = d.x;
+      d.fy = d.y;
+
+      // mark pinned visually
+      d3.select(this).select("circle")
+        .classed("pinned", true)
+        .attr("fill", pinnedFill);
+  };
+
+  function dragged(d) {
+      d.fx = d3.event.x;
+      d.fy = d3.event.y;
+  };
+
+  function dragended(d) {
+      if (!d3.event.active) force.alphaTarget(0);
+      if (d.fixed == true) {
+          d.fx = d.x;
+          d.fy = d.y;
+      }
+      else {
+          d.fx = null;
+          d.fy = null;
+      }
+  };
+
+  function dblclicked(d) {
+      if (d.fixed == true) {
+          d.fixed = false;
+          d.fx = null;
+          d.fy = null;
+
+          d3.select(this).select("circle")
+            .classed("pinned", false)
+            .attr("fill", colorScale(d.degree));
+
+          force.alphaTarget(0.2).restart();
+      }
+  }
+
+}).catch(function(error) {
+  console.log(error);
+});
+
+</script>
+</body>
+</html>

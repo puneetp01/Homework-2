@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+
+<head>
+  <title>Games Rating: 2015 - 2019</title>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: sans-serif; margin: 16px; }
+    .line { fill: none; stroke-width: 2px; }
+    .grid line { stroke: #ddd; }
+    .grid path { stroke: none; }
+    #bar_chart_title { margin-top: 10px; font-weight: 700; display: none; }
+  </style>
+</head>
+
+<body>
+  <script type="text/javascript" src="../lib/d3.v5.min.js"></script>
+  <script type="text/javascript" src="../lib/d3-dsv.min.js"></script>
+
+  <!-- Example hiding an element -->
+  <!-- <g id="" style"display:none;" /> -->
+
+  <!-- Example of styling an element -->
+  <!-- svg_element.style()-->
+  <svg id="line_chart"></svg>
+
+  <div id="bar_chart_title"></div>
+
+  <svg id="bar_chart"></svg>
+
+  <script>
+
+    const USERNAME = "ppamnani3";
+    const YEARS = [2015, 2016, 2017, 2018, 2019];
+
+    const width = 900;
+    const height = 500;
+    const margin = { top: 60, right: 140, bottom: 60, left: 70 };
+    const innerW = width - margin.left - margin.right;
+    const innerH = height - margin.top - margin.bottom;
+
+    const barWidth = 900;
+    const barHeight = 320;
+    const barMargin = { top: 50, right: 30, bottom: 60, left: 160 };
+    const barInnerW = barWidth - barMargin.left - barMargin.right;
+    const barInnerH = barHeight - barMargin.top - barMargin.bottom;
+
+    const lineColor = d3.scaleOrdinal()
+      .domain(YEARS)
+      .range(["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]);
+
+    const barColor = "#6c6c6c";
+
+    const svgRoot = d3.select("#line_chart")
+      .attr("width", width)
+      .attr("height", height);
+
+    const svg = svgRoot.append("g")
+      .attr("id", "container")
+      .attr("transform", "translate(" + margin.left + "," + margin.top + ")");
+
+    const gLines = svg.append("g").attr("id", "lines");
+    const gXAxisLines = svg.append("g").attr("id", "x-axis-lines").attr("transform", "translate(0," + innerH + ")");
+    const gYAxisLines = svg.append("g").attr("id", "y-axis-lines");
+    const gCircles = svg.append("g").attr("id", "circles");
+
+    svgRoot.append("text")
+      .attr("id", "line_chart_title")
+      .attr("x", margin.left)
+      .attr("y", 24)
+      .style("font-size", "16px")
+      .style("font-weight", "700")
+      .text("Board games by Rating 2015–2019");
+
+    svgRoot.append("text")
+      .attr("id", "credit")
+      .attr("x", margin.left)
+      .attr("y", 44)
+      .style("font-size", "12px")
+      .style("font-weight", "600")
+      .text(USERNAME);
+
+    const gLegend = svgRoot.append("g")
+      .attr("id", "legend")
+      .attr("transform", "translate(" + (margin.left + innerW + 20) + "," + margin.top + ")");
+
+    svgRoot.append("text")
+      .attr("x", margin.left + innerW / 2)
+      .attr("y", height - 10)
+      .attr("text-anchor", "middle")
+      .style("font-size", "12px")
+      .text("Rating");
+
+    svgRoot.append("text")
+      .attr("transform", "translate(16," + (margin.top + innerH / 2) + ") rotate(-90)")
+      .attr("text-anchor", "middle")
+      .style("font-size", "12px")
+      .text("Count");
+
+
+    const barTitleDiv = d3.select("#bar_chart_title");
+
+    const barSvgRoot = d3.select("#bar_chart")
+      .attr("width", barWidth)
+      .attr("height", barHeight)
+      .style("display", "none"); // hidden until hover
+
+    const barSvg = barSvgRoot.append("g")
+      .attr("id", "container_2")
+      .attr("transform", "translate(" + barMargin.left + "," + barMargin.top + ")");
+
+    const gBars = barSvg.append("g").attr("id", "bars");
+    const gXAxisBars = barSvg.append("g").attr("id", "x-axis-bars").attr("transform", "translate(0," + barInnerH + ")");
+    const gYAxisBars = barSvg.append("g").attr("id", "y-axis-bars");
+
+    barSvgRoot.append("text")
+      .attr("id", "bar_x_axis_label")
+      .attr("x", barMargin.left + barInnerW / 2)
+      .attr("y", barHeight - 10)
+      .attr("text-anchor", "middle")
+      .style("font-size", "12px")
+      .text("Number of users");
+
+    barSvgRoot.append("text")
+      .attr("id", "bar_y_axis_label")
+      .attr("transform", "translate(16," + (barMargin.top + barInnerH / 2) + ") rotate(-90)")
+      .attr("text-anchor", "middle")
+      .style("font-size", "12px")
+      .text("Games");
+
+    var pathToCsv = "average-rating.csv";
+
+    function trunc10(s) { return s.length > 10 ? s.slice(0, 10) : s; }
+
+    function hideBarChart() {
+      barTitleDiv.style("display", "none").text("");
+      barSvgRoot.style("display", "none");
+      gBars.selectAll("*").remove();
+      gXAxisBars.selectAll("*").remove();
+      gYAxisBars.selectAll("*").remove();
+      barSvg.selectAll("g.grid").remove();
+    }
+
+    d3.dsv(",", pathToCsv, function (d) {
+      return {
+        name: d.name,
+        year: +d.year,
+        rating: +d.average_rating,
+        users: +d.users_rated,
+        floored: Math.floor(+d.average_rating)
+      };
+    }).then(function (data) {
+      console.log(data);
+
+      const filtered = data.filter(d => YEARS.indexOf(d.year) !== -1);
+
+      const minR = d3.min(filtered, d => d.floored);
+      const maxR = d3.max(filtered, d => d.floored);
+      const ratings = d3.range(minR, maxR + 1);
+
+      const series = YEARS.map(y => {
+        const byRating = d3.nest()
+          .key(d => d.floored)
+          .rollup(v => v.length)
+          .object(filtered.filter(d => d.year === y));
+
+        return {
+          year: y,
+          values: ratings.map(r => ({
+            year: y,
+            rating: r,
+            count: byRating[r] ? +byRating[r] : 0
+          }))
+        };
+      });
+
+      const x = d3.scaleLinear()
+        .domain([0, d3.max(ratings)])
+        .range([0, innerW]);
+
+      const yMax = d3.max(series, s => d3.max(s.values, v => v.count)) || 1;
+      const y = d3.scaleLinear()
+        .domain([0, yMax])
+        .range([innerH, 0]);
+
+      gXAxisLines.call(d3.axisBottom(x));
+      gYAxisLines.call(d3.axisLeft(y));
+
+      const line = d3.line()
+        .x(d => x(d.rating))
+        .y(d => y(d.count));
+
+      gLines.selectAll("path")
+        .data(series)
+        .enter()
+        .append("path")
+        .attr("class", "line")
+        .attr("stroke", d => lineColor(d.year))
+        .attr("d", d => line(d.values));
+
+      const leg = gLegend.selectAll("g")
+        .data(YEARS)
+        .enter()
+        .append("g")
+        .attr("transform", (d, i) => "translate(0," + (i * 18) + ")");
+
+      leg.append("circle")
+        .attr("cx", 6).attr("cy", 6).attr("r", 5)
+        .attr("fill", d => lineColor(d));
+
+      leg.append("text")
+        .attr("x", 16).attr("y", 10)
+        .style("font-size", "12px")
+        .text(d => d);
+
+      const points = [];
+      series.forEach(s => s.values.forEach(v => points.push(v)));
+
+      const baseR = 4;
+      const hoverR = 7;
+
+      gCircles.selectAll("circle")
+        .data(points)
+        .enter()
+        .append("circle")
+        .attr("cx", d => x(d.rating))
+        .attr("cy", d => y(d.count))
+        .attr("r", baseR)
+        .attr("fill", d => lineColor(d.year))
+        .on("mouseover", function (d) {
+          d3.select(this).attr("r", hoverR);
+
+          if (d.count === 0) {
+            hideBarChart();
+            return;
+          }
+
+          const matches = filtered
+            .filter(g => g.year === d.year && g.floored === d.rating)
+            .sort((a, b) => d3.descending(a.users, b.users))
+            .slice(0, 5);
+
+          if (matches.length === 0) {
+            hideBarChart();
+            return;
+          }
+
+          barTitleDiv
+            .style("display", "block")
+            .text("Top 5 Most Rated Games of " + d.year + " with Rating " + d.rating);
+
+          barSvgRoot.style("display", "block");
+
+          const xB = d3.scaleLinear()
+            .domain([0, d3.max(matches, m => m.users)])
+            .range([0, barInnerW]);
+
+          const yB = d3.scaleBand()
+            .domain(matches.map(m => m.name)) // sorted desc users
+            .range([0, barInnerH])
+            .padding(0.15);
+
+          barSvg.selectAll("g.grid").remove();
+          barSvg.insert("g", ":first-child")
+            .attr("class", "grid")
+            .call(d3.axisBottom(xB).ticks(5).tickSize(barInnerH).tickFormat(""))
+            .attr("transform", "translate(0,0)");
+
+          gXAxisBars.call(d3.axisBottom(xB).ticks(5));
+          gYAxisBars.call(d3.axisLeft(yB).tickFormat(n => trunc10(n)));
+
+          const bars = gBars.selectAll("rect").data(matches, m => m.name);
+          bars.exit().remove();
+
+          bars.enter()
+            .append("rect")
+            .merge(bars)
+            .attr("x", 0)
+            .attr("y", m => yB(m.name))
+            .attr("height", yB.bandwidth())
+            .attr("width", m => xB(m.users))
+            .attr("fill", barColor);
+        })
+        .on("mouseout", function () {
+          d3.select(this).attr("r", baseR);
+          hideBarChart();
+        });
+
+      hideBarChart();
+
+    }).catch(function (error) {
+      console.log(error);
+    });
+  </script>
+
+</body>
